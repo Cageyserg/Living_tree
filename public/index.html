@@ -266,7 +266,7 @@ const api = {
     });
     if (!r.ok && r.status !== 401) {
       const data = await r.json().catch(() => ({}));
-      throw new Error(data.error || ('HTTP ' + r.status));
+      throw new Error(data.error || ('Ошибка HTTP ' + r.status));
     }
     return r;
   },
@@ -300,7 +300,7 @@ function plural(n, one, few, many) {
 }
 const peopleWord = n => `${n} ${plural(n, 'человек', 'человека', 'человек')}`;
 
-// ISO-like dates -> DD.MM.YYYY; keeps ranges "a/b", years, partial dates as-is.
+// Даты вида ISO -> ДД.ММ.ГГГГ; диапазоны «a/b», годы и частичные даты — как есть.
 function fmtDate(s) {
   if (!s) return '';
   const str = String(s);
@@ -309,7 +309,7 @@ function fmtDate(s) {
   return str;
 }
 function isDeceased(m) { return !!m.death_date; }
-// Only the year for compact node labels: "1986-05-25" -> "1986", "1901/1905" -> "1901"
+// Только год для компактных подписей на карточках: «1986-05-25» -> «1986», «1901/1905» -> «1901»
 function yearOf(d) {
   if (!d) return '';
   const m = String(d).match(/^\d{4}/);
