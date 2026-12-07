@@ -1,0 +1,15 @@
+# runtime data (SQLite DB + WAL)
+tree-of-life.db
+*.db
+*.db-shm
+*.db-wal
+
+# user photos
+uploads/
+
+# logs
+*.log
+
+# personal genealogy exports
+*.ged
+*.gedcom

@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Древо жизни — конструктор семейных дре́вьев</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #fffdf8; --ink: #2d2a26; --muted: #8a8378;
+    --accent: #4a7c59; --accent2: #35604a; --gold: #c9a227; --danger: #b04a3a;
+    --line: #e3ddd0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--ink); min-height: 100vh;
+  }
+  header {
+    background: linear-gradient(135deg, #2f4a3c 0%, #4a7c59 100%);
+    color: #fff; padding: 18px 28px; display: flex; align-items: center; gap: 16px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.18);
+  }
+  header .logo { font-size: 30px; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: .3px; }
+  header .sub { font-size: 13px; opacity: .85; margin-top: 2px; }
+  header .spacer { flex: 1; }
+  .btn {
+    background: var(--accent); color: #fff; border: none; padding: 9px 18px; border-radius: 8px;
+    cursor: pointer; font-size: 14px;
+  }
+  .btn:hover { background: var(--accent2); }
+  .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .btn.light { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.5); }
+  .btn.light:hover { background: rgba(255,255,255,.26); }
+  .btn.danger { background: var(--danger); }
+  .btn.small { padding: 5px 10px; font-size: 13px; }
+  main { max-width: 1200px; margin: 24px auto; padding: 0 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 20px; margin-bottom: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.05);
+  }
+  .card h2 { margin: 0 0 12px; font-size: 18px; color: var(--accent2); }
+  input[type=text], textarea, select {
+    width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px;
+    font-size: 14px; background: #fff; font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 70px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 160px; }
+  .tree-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .tree-card {
+    border: 1px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer;
+    background: #fdfcf9; transition: transform .12s, box-shadow .12s;
+  }
+  .tree-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+  .tree-card h3 { margin: 0 0 6px; color: var(--accent2); }
+  .tree-card .meta { font-size: 13px; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 14px; padding: 8px 0; }
+  .hidden { display: none !important; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+
+  /* ---- tree canvas ---- */
+  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .toolbar .grow { flex: 1; }
+  #treeViewport {
+    position: relative; height: 62vh; min-height: 420px; overflow: hidden;
+    border: 1px solid var(--line); border-radius: 12px;
+    background: radial-gradient(circle at 30% 20%, #eef3ec 0%, #f7f5ef 70%);
+    cursor: grab;
+  }
+  #treeViewport.dragging { cursor: grabbing; }
+  #treeWorld { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+  #treeSvg { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+  .node {
+    position: absolute; width: 150px; background: var(--card); border: 2px solid var(--line);
+    border-radius: 12px; padding: 8px; text-align: center; cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0,0,0,.08); transition: border-color .12s;
+  }
+  .node:hover { border-color: var(--accent); }
+  .node.selected { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201,162,39,.25); }
+  .node .avatar {
+    width: 64px; height: 64px; border-radius: 50%; object-fit: cover; margin: 0 auto 6px;
+    display: block; border: 2px solid var(--line); background: #eee;
+  }
+  .node .avatar.placeholder {
+    display: flex; align-items: center; justify-content: center; font-size: 26px;
+    color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 600;
+  }
+  .node .nm { font-size: 13px; font-weight: 600; line-height: 1.25; word-break: break-word; }
+  .node .dt { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .node.deceased .nm { color: var(--muted); text-decoration: line-through rgba(176,74,58,.35); }
+
+  /* ---- side panel ---- */
+  .layout { display: grid; grid-template-columns: 1fr 320px; gap: 16px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  #panel .photo-row { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+  #panel .photo-row img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; border: 2px solid var(--line); }
+  #panel .kv { font-size: 13.5px; margin: 6px 0; }
+  #panel .kv b { color: var(--accent2); }
+  #panel .desc { font-size: 13.5px; color: #555; margin: 8px 0; white-space: pre-wrap; }
+  #panel .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+  /* ---- dialogs ---- */
+  dialog {
+    border: none; border-radius: 12px; padding: 22px; width: min(480px, 92vw);
+    box-shadow: 0 10px 40px rgba(0,0,0,.25);
+  }
+  dialog::backdrop { background: rgba(30,28,24,.45); }
+  dialog h3 { margin: 0 0 12px; color: var(--accent2); }
+  dialog .dlg-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #2d2a26; color: #fff; padding: 10px 18px; border-radius: 8px;
+    font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 99;
+  }
+  #toast.show { opacity: 1; }
+  .badge {
+    display: inline-block; background: var(--gold); color: #fff; font-size: 11px;
+    padding: 2px 8px; border-radius: 10px; vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🌳</div>
+  <div>
+    <h1>Древо жизни</h1>
+    <div class="sub">Конструктор семейных дре́вьев</div>
+  </div>
+  <div class="spacer"></div>
+  <span id="adminBadge" class="badge hidden">root</span>
+  <button class="btn light" id="btnHome">🏠 Мои дре́вья</button>
+  <button class="btn light" id="btnAdmin">🔐 Вход root</button>
+</header>
+
+<main>
+  <!-- ============ HOME ============ -->
+  <section id="homeView">
+    <div class="card">
+      <h2>Создать новое древо</h2>
+      <div class="row">
+        <div>
+          <label for="newTreeName">Название</label>
+          <input type="text" id="newTreeName" placeholder="Например: семья Ивановых">
+        </div>
+        <div>
+          <label for="newTreeDesc">Описание (необязательно)</label>
+          <input type="text" id="newTreeDesc" placeholder="Короткое описание древа">
+        </div>
+      </div>
+      <button class="btn" id="btnCreateTree">Создать древо</button>
+    </div>
+
+    <div class="card">
+      <h2>Импорт из файла .ged (GEDCOM)</h2>
+      <p class="hint" style="margin-top:0">Загрузите готовое семейное древо в формате GEDCOM — все персоны, даты рождения и смерти, заметки и связи между поколениями будут перенесены автоматически. Фотографии из файла не переносятся (ссылки на них ведут на чужой компьютер).</p>
+      <div class="row" style="align-items:center">
+        <div style="flex:2">
+          <input type="file" id="gedFile" accept=".ged,.gedcom,text/plain">
+        </div>
+        <div>
+          <button class="btn" id="btnImportGed">📥 Импортировать</button>
+        </div>
+      </div>
+      <div class="hint" id="importStatus"></div>
+    </div>
+
+    <div class="card">
+      <h2>Ваши дре́вья</h2>
+      <div id="treeList" class="tree-grid"></div>
+      <div id="treeEmpty" class="empty hidden">Пока нет ни одного древа. Создайте новое или импортируйте файл .ged выше.</div>
+    </div>
+  </section>
+
+  <!-- ============ TREE VIEW ============ -->
+  <section id="treeView" class="hidden">
+    <div class="toolbar">
+      <button class="btn ghost small" id="btnBack">← Назад</button>
+      <h2 id="treeTitle" style="margin:0"></h2>
+      <div class="grow"></div>
+      <button class="btn small" id="btnAddRoot">➕ Добавить человека</button>
+      <button class="btn ghost small" id="btnFit">Вписать</button>
+      <button class="btn ghost small" id="btnZoomOut">−</button>
+      <button class="btn ghost small" id="btnZoomIn">+</button>
+    </div>
+    <div class="layout">
+      <div>
+        <div id="treeViewport">
+          <div id="treeWorld">
+            <svg id="treeSvg"></svg>
+            <div id="treeNodes"></div>
+          </div>
+        </div>
+        <div class="hint">Перетаскивайте холст мышью, колесо — плавный масштаб к курсору. Поколения идут строками, супруги соединены линией, дети расходятся от середины пары. Клик по человеку — карточка справа.</div>
+      </div>
+      <div class="card" id="panel"></div>
+    </div>
+  </section>
+</main>
+
+<!-- ============ MEMBER DIALOG ============ -->
+<dialog id="memberDialog">
+  <h3 id="mdTitle">Человек</h3>
+  <form id="memberForm">
+    <label for="mdName">Имя *</label>
+    <input type="text" id="mdName" required placeholder="Имя и отчество, фамилия">
+    <div class="row">
+      <div>
+        <label for="mdBirth">Дата рождения</label>
+        <input type="text" id="mdBirth" placeholder="ГГГГ-ММ-ДД или 1940-05-12">
+      </div>
+      <div>
+        <label for="mdDeath">Дата смерти</label>
+        <input type="text" id="mdDeath" placeholder="Если применимо">
+      </div>
+    </div>
+    <label for="mdDesc">Описание</label>
+    <textarea id="mdDesc" placeholder="Рассказ о человеке: биография, воспоминания…"></textarea>
+    <div class="row">
+      <div>
+        <label for="mdFather">Отец</label>
+        <select id="mdFather"></select>
+      </div>
+      <div>
+        <label for="mdMother">Мать</label>
+        <select id="mdMother"></select>
+      </div>
+    </div>
+    <div class="dlg-btns">
+      <button type="button" class="btn ghost" id="mdCancel">Отмена</button>
+      <button type="submit" class="btn">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ LOGIN DIALOG ============ -->
+<dialog id="loginDialog">
+  <h3>Вход root</h3>
+  <form id="loginForm">
+    <label for="loginPassword">Пароль root</label>
+    <input type="password" id="loginPassword" required>
+    <div class="hint">Root-доступ нужен только для удаления дре́вьев и людей.</div>
+    <div class="dlg-btns">
+      <button type="button" class="btn ghost" id="loginCancel">Отмена</button>
+      <button type="submit" class="btn">Войти</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const api = {
+  token: localStorage.getItem('tol_admin_token') || '',
+  async req(method, path, body, raw) {
+    const headers = {};
+    if (body && !raw) headers['Content-Type'] = 'application/json';
+    if (this.token) headers['x-admin-token'] = this.token;
+    const r = await fetch(path, {
+      method, headers,
+      body: raw ? body : (body ? JSON.stringify(body) : undefined),
+    });
+    if (!r.ok && r.status !== 401) {
+      const data = await r.json().catch(() => ({}));
+      throw new Error(data.error || ('HTTP ' + r.status));
+    }
+    return r;
+  },
+  get(path) { return this.req('GET', path).then(r => r.json()); },
+  post(path, body) { return this.req('POST', path, body).then(r => r.json()); },
+  put(path, body) { return this.req('PUT', path, body).then(r => r.json()); },
+  del(path) { return this.req('DELETE', path).then(r => r.json()); },
+};
+
+let admin = false;
+let trees = [];
+let currentTree = null;
+let selectedId = null;
+let view = { x: 40, y: 20, scale: 1 };
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+const peopleWord = n => `${n} ${plural(n, 'человек', 'человека', 'человек')}`;
+
+// ISO-like dates -> DD.MM.YYYY; keeps ranges "a/b", years, partial dates as-is.
+function fmtDate(s) {
+  if (!s) return '';
+  const str = String(s);
+  const m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[3]}.${m[2]}.${m[1]}`;
+  return str;
+}
+function isDeceased(m) { return !!m.death_date; }
+// Only the year for compact node labels: "1986-05-25" -> "1986", "1901/1905" -> "1901"
+function yearOf(d) {
+  if (!d) return '';
+  const m = String(d).match(/^\d{4}/);
+  return m ? m[0] : '';
+}
+
+// ================= HOME =================
+async function loadTrees() {
+  try { trees = await api.get('/api/trees'); } catch (e) { toast('⚠ ' + e.message); return; }
+  const list = $('treeList');
+  list.innerHTML = '';
+  $('treeEmpty').classList.toggle('hidden', trees.length > 0);
+  for (const t of trees) {
+    const card = document.createElement('div');
+    card.className = 'tree-card';
+    card.innerHTML = `<h3>${esc(t.name)}</h3>
+      <div class="meta">${peopleWord(t.member_count || 0)} · создано ${esc((t.created_at || '').slice(0, 10))}</div>
+      ${t.description ? `<div class="meta" style="margin-top:4px">${esc(String(t.description).slice(0, 120))}</div>` : ''}`;
+    card.onclick = () => openTree(t.id);
+    list.appendChild(card);
+  }
+}
+
+$('btnCreateTree').onclick = async () => {
+  const name = $('newTreeName').value.trim();
+  if (!name) return toast('Укажите название древа');
+  try {
+    const r = await api.post('/api/trees', { name, description: $('newTreeDesc').value.trim() });
+    $('newTreeName').value = ''; $('newTreeDesc').value = '';
+    toast('Древо создано');
+    await loadTrees();
+    openTree(r.id);
+  } catch (e) { toast('⚠ ' + e.message); }
+};
+
+// ---- GEDCOM import ----
+$('btnImportGed').onclick = async () => {
+  const f = $('gedFile').files[0];
+  if (!f) return toast('Выберите файл .ged');
+  const status = $('importStatus');
+  status.textContent = 'Чтение файла…';
+  let text;
+  try { text = await f.text(); } catch { status.textContent = ''; return toast('⚠ Не удалось прочитать файл'); }
+  const name = f.name.replace(/\.(ged|gedcom)$/i, '') || 'Импортированное древо';
+  status.textContent = 'Импорт…';
+  try {
+    const r = await api.post('/api/import-gedcom', { name, gedcom: text });
+    status.textContent = '';
+    $('gedFile').value = '';
+    toast(`Импортировано: ${peopleWord(r.members)}, семей: ${r.families}`);
+    await loadTrees();
+    openTree(r.id);
+  } catch (e) {
+    status.textContent = '';
+    toast('⚠ ' + e.message);
+  }
+};
+
+function showHome() {
+  currentTree = null; selectedId = null;
+  $('treeView').classList.add('hidden');
+  $('homeView').classList.remove('hidden');
+  loadTrees();
+}
+$('btnHome').onclick = showHome;
+
+// ================= TREE VIEW =================
+async function openTree(id) {
+  try {
+    const r = await api.get('/api/trees/' + id);
+    currentTree = { ...r.tree, members: r.members };
+  }
+  catch (e) { return toast('⚠ ' + e.message); }
+  selectedId = null;
+  $('homeView').classList.add('hidden');
+  $('treeView').classList.remove('hidden');
+  $('treeTitle').textContent = currentTree.name;
+  view = { x: 40, y: 20, scale: 1 };
+  renderTree(); renderPanel();
+}
+
+function computeLayout(members) {
+  const byId = new Map(members.map(m => [m.id, m]));
+  const genCache = new Map();
+  function gen(id, depth) {
+    if (genCache.has(id)) return genCache.get(id);
+    if (depth > 50) return 0; // защита от циклов
+    const m = byId.get(id);
+    if (!m) return 0;
+    const gf = m.father_id ? gen(m.father_id, depth + 1) : -1;
+    const gm = m.mother_id ? gen(m.mother_id, depth + 1) : -1;
+    const g = Math.max(0, gf, gm) + 1;
+    genCache.set(id, g);
+    return g;
+  }
+  // Сырые поколения по ссылкам на родителей
+  const genOf = new Map();
+  for (const m of members) {
+    genOf.set(m.id, m.father_id || m.mother_id ? gen(m.id, 0) : 0);
+  }
+
+  const NW = 150, NH = 150, GX = 56, CGAP = 16, GY = 120;
+
+  // Супруги: пары «отец+мать», у которых есть хотя бы один общий ребёнок
+  const spouse = new Map();
+  const seenPairs = new Set();
+  for (const m of members) {
+    if (!m.father_id || !m.mother_id) continue;
+    const key = m.father_id + '|' + m.mother_id;
+    if (seenPairs.has(key)) continue;
+    seenPairs.add(key);
+    if (!spouse.has(m.father_id)) spouse.set(m.father_id, m.mother_id);
+    if (!spouse.has(m.mother_id)) spouse.set(m.mother_id, m.father_id);
+  }
+
+  // Балансировка поколений: супруги должны стоять в одном ряду (как на famytale),
+  // даже если у одного из них известна более глубокая родословная. Поколения только
+  // растут (берётся max), поэтому процесс гарантированно сходится.
+  const spousePairs = [...new Set([...seenPairs].map(k => k.split('|').map(Number)))];
+  // Братья и сёстры: все дети одной пары «отец+мать» обязаны стоять в одном
+  // ряду, даже если у кого-то из них супруг(а) с более глубокой родословной.
+  const siblingSets = new Map();
+  for (const m of members) {
+    if (!m.father_id || !m.mother_id) continue;
+    const k = m.father_id + "|" + m.mother_id;
+    if (!siblingSets.has(k)) siblingSets.set(k, []);
+    siblingSets.get(k).push(m.id);
+  }
+  for (let iter = 0; iter < 60; iter++) {
+    let changed = false;
+    for (const [a, b] of spousePairs) {
+      const g = Math.max(genOf.get(a) || 0, genOf.get(b) || 0);
+      if (genOf.get(a) < g) { genOf.set(a, g); changed = true; }
+      if (genOf.get(b) < g) { genOf.set(b, g); changed = true; }
+    }
+    for (const [, kids] of siblingSets) {
+      let g = 0;
+      for (const id of kids) g = Math.max(g, genOf.get(id) || 0);
+      for (const id of kids) {
+        if ((genOf.get(id) || 0) < g) { genOf.set(id, g); changed = true; }
+      }
+    }
+    for (const m of members) {
+      let g = genOf.get(m.id);
+      if (m.father_id && genOf.has(m.father_id)) g = Math.max(g, genOf.get(m.father_id) + 1);
+      if (m.mother_id && genOf.has(m.mother_id)) g = Math.max(g, genOf.get(m.mother_id) + 1);
+      if (g !== genOf.get(m.id)) { genOf.set(m.id, g); changed = true; }
+    }
+    if (!changed) break;
+  }
+
+  const gens = new Map();
+  for (const m of members) {
+    const g = genOf.get(m.id);
+    if (!gens.has(g)) gens.set(g, []);
+    gens.get(g).push(m);
+  }
+  const sortedGens = [...gens.keys()].sort((a, b) => a - b);
+
+  // Блоки: супруги стоят рядом, остальные — отдельно. Вряд ли кто-то «сирота
+  // без родителей» попадёт в пару — пара строится только по факту общего ребёнка.
+  const unitsByGen = new Map();
+  const unitOf = new Map();
+  for (const g of sortedGens) {
+    const used = new Set();
+    const units = [];
+    for (const m of gens.get(g)) {
+      if (used.has(m.id)) continue;
+      const partner = spouse.get(m.id) && byId.get(spouse.get(m.id));
+      if (partner && !used.has(partner.id) && genOf.get(partner.id) === g) {
+        const pair = [m, partner].sort((a, b) =>
+          (a.birth_date || '9999').localeCompare(b.birth_date || '9999') || a.id - b.id);
+        used.add(pair[0].id); used.add(pair[1].id);
+        units.push({ ids: [pair[0].id, pair[1].id], couple: true });
+      } else {
+        used.add(m.id);
+        units.push({ ids: [m.id], couple: false });
+      }
+    }
+    // порядок внутри ряда — по самой ранней дате рождения в блоке
+    units.sort((u, v) => {
+      const bu = u.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
+      const bv = v.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
+      return bu.localeCompare(bv) || u.ids[0] - v.ids[0];
+    });
+    unitsByGen.set(g, units);
+    for (const u of units) for (const id of u.ids) unitOf.set(id, u);
+  }
+
+  // Фаза 1: расставить блоки слева направо внутри своего ряда
+  sortedGens.forEach((g, gi) => {
+    const y = gi * (NH + GY);
+    let x = 0;
+    for (const u of unitsByGen.get(g)) {
+      u.x = x; u.y = y;
+      u.w = u.couple ? NW * 2 + CGAP : NW;
+      x += u.w + GX;
+    }
+  });
+
+  // Фаза 2: расставить блоки ряда под родителями. Все братья и сёстры одной
+  // семьи (включая женатых/замужних — их блоки тоже входят в группу) ставятся
+  // вместе и центрируются под серединой родителей, чтобы дети не «уезжали»
+  // каскадом вправо и не рассыпались по ряду.
+  const childCount = new Map();
+  for (const m of members) {
+    const f = m.father_id || 0, mo = m.mother_id || 0;
+    if (!f && !mo) continue;
+    const k = f + '|' + mo;
+    childCount.set(k, (childCount.get(k) || 0) + 1);
+  }
+  // «Домашняя» пара родителей для блока: у одиночки — его родители; у пары —
+  // тот супруг, чьи родители известны и чья семья больше (так большая родня
+  // остаётся вместе, а супруг пристраивается рядом с ней).
+  const parentKeyOf = u => {
+    let best = null;
+    for (const id of u.ids) {
+      const m = byId.get(id);
+      const f = m.father_id || 0, mo = m.mother_id || 0;
+      if (!f && !mo) continue;
+      const n = childCount.get(f + '|' + mo) || 0;
+      if (!best || n > best.n) best = { key: f + '|' + mo, n };
+    }
+    return best ? best.key : null;
+  };
+  const anchorForKey = key => {
+    let sum = 0, n = 0;
+    for (const pid of key.split('|').map(Number)) {
+      if (!pid) continue;
+      const pu = unitOf.get(pid);
+      if (pu) { sum += pu.x + pu.w / 2; n++; }
+    }
+    return n ? sum / n : null;
+  };
+  sortedGens.forEach((g, gi) => {
+    if (gi === 0) return;
+    const units = unitsByGen.get(g);
+    // Группируем по «домашним» родителям: и одиночки, и целые супружеские пары
+    const groups = [];
+    const byKey = new Map();
+    for (const u of units) {
+      const key = parentKeyOf(u);
+      if (key) {
+        if (byKey.has(key)) byKey.get(key).push(u);
+        else { const arr = [u]; byKey.set(key, arr); groups.push({ key, units: arr }); }
+      } else {
+        groups.push({ key: null, units: [u] });
+      }
+    }
+    // Элемент расстановки: группа (ширина, якорный центр, блоки)
+    const items = [];
+    for (const grp of groups) {
+      if (grp.units.length > 1) {
+        grp.units.sort((a, b) => {
+          const ba = a.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
+          const bb = b.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
+          return ba.localeCompare(bb) || a.ids[0] - b.ids[0];
+        });
+      }
+      const w = grp.units.reduce((s, u) => s + u.w, 0) + GX * (grp.units.length - 1);
+      items.push({ w, anchor: grp.key ? anchorForKey(grp.key) : null, units: grp.units });
+    }
+    for (const it of items) {
+      it.center = it.anchor != null ? it.anchor : it.units[0].x + it.units[0].w / 2;
+    }
+    items.sort((a, b) => a.center - b.center || a.units[0].ids[0] - b.units[0].ids[0]);
+    let right = -Infinity;
+    for (const it of items) {
+      const x = Math.max(it.center - it.w / 2, right + GX);
+      let cx = x;
+      for (const u of it.units) { u.x = cx; cx += u.w + GX; }
+      right = x + it.w;
+    }
+  });
+
+  // Финальные координаты людей + линии брака
+  const pos = new Map();
+  const couples = [];
+  for (const g of sortedGens) {
+    for (const u of unitsByGen.get(g)) {
+      u.ids.forEach((id, i) => pos.set(id, { x: u.x + i * (NW + CGAP), y: u.y }));
+      if (u.couple) couples.push({ ax: u.x, bx: u.x + NW + CGAP, y: u.y });
+    }
+  }
+  return { pos, couples, spouse, NW, NH };
+}
+
+function renderTree() {
+  const world = $('treeWorld'), svg = $('treeSvg'), nodesEl = $('treeNodes');
+  const members = currentTree.members;
+  const { pos, couples, spouse, NW, NH } = computeLayout(members);
+
+  // рёбра
+  let lines = '';
+  const W = Math.max(600, ...[...pos.values()].map(p => p.x + NW)) + 120;
+  const H = Math.max(400, ...[...pos.values()].map(p => p.y + NH)) + 80;
+
+  // линии брака — супруги соединены горизонтальной линией
+  for (const c of couples) {
+    const y = c.y + NH / 2;
+    lines += `<line x1="${c.ax + NW}" y1="${y}" x2="${c.bx}" y2="${y}" stroke="#c9a227" stroke-width="3" stroke-linecap="round"/>`;
+  }
+
+  // рёбра к детям: если оба родителя в пары — линия идёт от середины пары,
+  // иначе — от каждого родителя отдельно
+  for (const m of members) {
+    const c = pos.get(m.id);
+    const f = m.father_id && pos.get(m.father_id);
+    const mo = m.mother_id && pos.get(m.mother_id);
+    const x2 = c.x + NW / 2, y2 = c.y;
+    if (f && mo && spouse.get(m.father_id) === m.mother_id) {
+      const x1 = (f.x + mo.x) / 2 + NW / 2, y1 = f.y + NH;
+      const my = y1 + (y2 - y1) / 2;
+      lines += `<path d="M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none"/>`;
+    } else {
+      for (const p of [f, mo]) {
+        if (!p) continue;
+        const x1 = p.x + NW / 2, y1 = p.y + NH;
+        const my = (y1 + y2) / 2;
+        lines += `<path d="M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none"/>`;
+      }
+    }
+  }
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  svg.innerHTML = lines;
+
+  // узлы
+  nodesEl.innerHTML = '';
+  for (const m of members) {
+    const p = pos.get(m.id);
+    const d = document.createElement('div');
+    d.className = 'node' + (m.id === selectedId ? ' selected' : '');
+    d.style.left = p.x + 'px'; d.style.top = p.y + 'px';
+    const dates = [yearOf(m.birth_date), yearOf(m.death_date)].filter(Boolean).join('–');
+    d.innerHTML = `${m.photo
+        ? `<img class="avatar" src="/uploads/${esc(m.photo)}" alt="">`
+        : `<div class="avatar placeholder">${esc((m.name || '?')[0].toUpperCase())}</div>`}
+      <div class="nm ${isDeceased(m) ? 'deceased' : ''}">${esc(m.name)}</div>
+      <div class="dt">${esc(dates) || '<i>нет дат</i>'}</div>`;
+    d.onclick = () => { selectedId = m.id; renderTree(); renderPanel(); };
+    nodesEl.appendChild(d);
+  }
+  applyView();
+}
+
+function applyView() {
+  $('treeWorld').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+}
+
+// панорама и масштаб
+(function () {
+  const vp = $('treeViewport');
+  let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+  vp.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.node')) return;
+    dragging = true; vp.classList.add('dragging');
+    sx = e.clientX; sy = e.clientY; ox = view.x; oy = view.y;
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    view.x = ox + (e.clientX - sx); view.y = oy + (e.clientY - sy);
+    applyView();
+  });
+  window.addEventListener('mouseup', () => { dragging = false; vp.classList.remove('dragging'); });
+  vp.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const k = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    zoomAt(e.clientX, e.clientY, k); // масштаб строго к точке под курсором
+  }, { passive: false });
+})();
+
+// Масштабирование с якорем: точка экрана (clientX, clientY) остаётся на месте,
+// мир под ней только меняется. clientX/Y = null -> якорь в центр вьюпорта.
+function zoomAt(clientX, clientY, k) {
+  const rect = $('treeViewport').getBoundingClientRect();
+  const px = clientX == null ? rect.width / 2 : clientX - rect.left;
+  const py = clientY == null ? rect.height / 2 : clientY - rect.top;
+  const ns = Math.min(2.5, Math.max(0.3, view.scale * k));
+  if (ns === view.scale) return;
+  const wx = (px - view.x) / view.scale; // мировая точка под якорем
+  const wy = (py - view.y) / view.scale;
+  view.x = px - wx * ns;
+  view.y = py - wy * ns;
+  view.scale = ns;
+  applyView();
+}
+
+$('btnZoomIn').onclick = () => zoomAt(null, null, 1.2);
+$('btnZoomOut').onclick = () => zoomAt(null, null, 1 / 1.2);
+$('btnFit').onclick = () => { view = { x: 40, y: 20, scale: 1 }; applyView(); };
+
+// ================= SIDE PANEL =================
+function renderPanel() {
+  const panel = $('panel');
+  if (!currentTree) return;
+  const m = currentTree.members.find(x => x.id === selectedId);
+  if (!m) {
+    panel.innerHTML = `<h2>${esc(currentTree.name)}</h2>
+      ${currentTree.description ? `<div class="desc">${esc(currentTree.description)}</div>` : ''}
+      <div class="kv">${peopleWord(currentTree.members.length)} в этом древе.</div>
+      <div class="hint">Выберите человека на схеме, чтобы увидеть его карточку, или нажмите «➕ Добавить человека».</div>`;
+    return;
+  }
+  const byId = new Map(currentTree.members.map(x => [x.id, x]));
+  const father = m.father_id ? byId.get(m.father_id) : null;
+  const mother = m.mother_id ? byId.get(m.mother_id) : null;
+  panel.innerHTML = `
+    <h2>${esc(m.name)} ${isDeceased(m) ? '🕯' : ''}</h2>
+    ${m.photo ? `<div class="photo-row"><img src="/uploads/${esc(m.photo)}" alt="Фото"></div>` : ''}
+    ${m.birth_date ? `<div class="kv"><b>Рождение:</b> ${esc(fmtDate(m.birth_date))}</div>` : ''}
+    ${m.death_date ? `<div class="kv"><b>Смерть:</b> ${esc(fmtDate(m.death_date))}</div>` : ''}
+    ${father ? `<div class="kv"><b>Отец:</b> ${esc(father.name)}</div>` : ''}
+    ${mother ? `<div class="kv"><b>Мать:</b> ${esc(mother.name)}</div>` : ''}
+    <div class="desc">${m.description ? esc(m.description) : '<i>Описание пока не добавлено.</i>'}</div>
+    <div class="btns">
+      <button class="btn small" id="pEdit">✏️ Изменить</button>
+      <button class="btn small ghost" id="pPhoto">📷 Фото</button>
+      <button class="btn small ghost" id="pChild">➕ Ребёнок</button>
+      ${admin ? '<button class="btn small danger" id="pDelete">🗑 Удалить</button>' : ''}
+    </div>
+    <input type="file" id="pPhotoInput" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">`;
+
+  $('pEdit').onclick = () => openMemberDialog(m);
+  $('pPhoto').onclick = () => $('pPhotoInput').click();
+  $('pPhotoInput').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      await api.req('POST', `/api/members/${m.id}/photo`, f, true);
+      toast('Фото загружено');
+      await reloadTree();
+    } catch (err) { toast('⚠ ' + err.message); }
+  };
+  $('pChild').onclick = () => openMemberDialog(null, { father_id: m.id });
+  if (admin) $('pDelete').onclick = async () => {
+    if (!confirm(`Удалить «${m.name}» из древа?`)) return;
+    try {
+      await api.del('/api/members/' + m.id);
+      toast('Человек удалён');
+      selectedId = null;
+      await reloadTree();
+    } catch (e) { toast('⚠ ' + e.message); }
+  };
+}
+
+async function reloadTree() {
+  if (!currentTree) return;
+  const r = await api.get('/api/trees/' + currentTree.id);
+  currentTree = { ...r.tree, members: r.members };
+  renderTree(); renderPanel();
+}
+
+function parentOptions(excludeId) {
+  const opts = ['<option value="">— не указан —</option>'];
+  for (const m of currentTree.members) {
+    if (m.id === excludeId) continue;
+    opts.push(`<option value="${m.id}">${esc(m.name)}</option>`);
+  }
+  return opts.join('');
+}
+
+let dialogMember = null;
+function openMemberDialog(member, defaults) {
+  dialogMember = member;
+  $('mdTitle').textContent = member ? 'Изменить человека' : 'Новый человек';
+  $('mdName').value = member ? member.name : '';
+  $('mdBirth').value = member ? (member.birth_date || '') : '';
+  $('mdDeath').value = member ? (member.death_date || '') : '';
+  $('mdDesc').value = member ? (member.description || '') : '';
+  const ex = member ? member.id : -1;
+  const fId = member ? member.father_id : (defaults && defaults.father_id) || '';
+  const mId = member ? member.mother_id : (defaults && defaults.mother_id) || '';
+  $('mdFather').innerHTML = parentOptions(ex);
+  $('mdMother').innerHTML = parentOptions(ex);
+  $('mdFather').value = fId || '';
+  $('mdMother').value = mId || '';
+  $('memberDialog').showModal();
+}
+$('mdCancel').onclick = () => $('memberDialog').close();
+$('memberForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = {
+    name: $('mdName').value.trim(),
+    birth_date: $('mdBirth').value.trim(),
+    death_date: $('mdDeath').value.trim(),
+    description: $('mdDesc').value.trim(),
+    father_id: $('mdFather').value ? Number($('mdFather').value) : null,
+    mother_id: $('mdMother').value ? Number($('mdMother').value) : null,
+  };
+  try {
+    if (dialogMember) {
+      await api.put('/api/members/' + dialogMember.id, body);
+      toast('Сохранено');
+    } else {
+      await api.post('/api/trees/' + currentTree.id + '/members', body);
+      toast('Человек добавлен');
+    }
+    $('memberDialog').close();
+    await reloadTree();
+  } catch (err) { toast('⚠ ' + err.message); }
+};
+$('btnAddRoot').onclick = () => openMemberDialog(null, null);
+
+// ================= ADMIN =================
+function setAdmin(state) {
+  admin = state;
+  $('adminBadge').classList.toggle('hidden', !state);
+  $('btnAdmin').textContent = state ? '🔓 Выйти' : '🔐 Вход root';
+}
+
+$('btnAdmin').onclick = async () => {
+  if (admin) {
+    try { await api.post('/api/logout'); } catch {}
+    api.token = ''; localStorage.removeItem('tol_admin_token');
+    setAdmin(false); toast('Вы вышли');
+    if (currentTree) await reloadTree(); else loadTrees();
+    return;
+  }
+  $('loginPassword').value = '';
+  $('loginDialog').showModal();
+};
+$('loginCancel').onclick = () => $('loginDialog').close();
+$('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const r = await fetch('/api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: $('loginPassword').value }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Не удалось войти');
+    api.token = data.token;
+    localStorage.setItem('tol_admin_token', data.token);
+    setAdmin(true);
+    $('loginDialog').close();
+    toast('Вы вошли как root');
+    if (currentTree) await reloadTree(); else loadTrees();
+  } catch (err) { toast('⚠ ' + err.message); }
+};
+
+// ================= INIT =================
+(async function init() {
+  if (api.token) {
+    try {
+      const r = await api.get('/api/check');
+      setAdmin(!!r.admin);
+      if (!r.admin) { api.token = ''; localStorage.removeItem('tol_admin_token'); setAdmin(false); }
+    } catch { setAdmin(false); }
+  }
+  loadTrees();
+})();
+</script>
+</body>
+</html>
