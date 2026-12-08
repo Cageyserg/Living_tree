@@ -66,7 +66,9 @@
   #treeViewport {
     position: relative; height: 62vh; min-height: 420px; overflow: hidden;
     border: 1px solid var(--line); border-radius: 12px;
-    background: radial-gradient(circle at 30% 20%, #eef3ec 0%, #f7f5ef 70%);
+    background:
+      radial-gradient(circle, rgba(0,0,0,.15) 1px, transparent 1.5px) 0 0 / 24px 24px, /* точечная сетка editor-стиля */
+      radial-gradient(circle at 30% 20%, #eef3ec 0%, #f7f5ef 70%);
     cursor: grab; touch-action: none; /* жесты на дереве — не прокрутка страницы */
   }
   #treeViewport.dragging { cursor: grabbing; }
@@ -75,9 +77,12 @@
   .node {
     position: absolute; width: 150px; background: var(--card); border: 2px solid var(--line);
     border-radius: 12px; padding: 8px; text-align: center; cursor: pointer;
-    box-shadow: 0 2px 6px rgba(0,0,0,.08); transition: border-color .12s;
+    box-shadow: 0 4px 12px rgba(0,0,0,.10); transition: transform .2s ease, box-shadow .2s ease, border-color .12s;
   }
-  .node:hover { border-color: var(--accent); }
+  .node:hover {
+    border-color: var(--accent); transform: translateY(-3px);
+    box-shadow: 0 8px 20px rgba(0,0,0,.16); /* лёгкий «подъём» карточки при наведении */
+  }
   .node.selected { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201,162,39,.25); }
   .node .avatar {
     width: 64px; height: 64px; border-radius: 50%; object-fit: cover; margin: 0 auto 6px;
@@ -87,7 +92,10 @@
     display: flex; align-items: center; justify-content: center; font-size: 26px;
     color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 600;
   }
-  .node .nm { font-size: 13px; font-weight: 600; line-height: 1.25; word-break: break-word; }
+  .node .nm {
+    font-size: 13px; font-weight: 600; line-height: 1.25; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  } /* длинные ФИО обрезаются двумя строками, карточки не «разъезжаются» */
   .node .dt { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
   .node.deceased .nm { color: var(--muted); text-decoration: line-through rgba(176,74,58,.35); }
 
@@ -100,6 +108,48 @@
   #panel .kv b { color: var(--accent2); }
   #panel .desc { font-size: 13.5px; color: #555; margin: 8px 0; white-space: pre-wrap; }
   #panel .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+  /* ---- мобильная панель-шторка и затемняющая подложка ---- */
+  #panelScrim {
+    position: fixed; inset: 0; background: rgba(30,28,24,.4); opacity: 0;
+    pointer-events: none; transition: opacity .25s ease; z-index: 49;
+  }
+  #panelScrim.show { opacity: 1; pointer-events: auto; }
+  .sheet-close { display: none; } /* кнопка «✕» нужна только на мобильном */
+
+  @media (max-width: 768px) {
+    main { margin: 12px auto; padding: 0 12px; }
+    header { padding: 14px 16px; }
+    .btn { min-height: 44px; }
+    #treeViewport { height: 56vh; min-height: 320px; }
+    /* панель людей превращается в шторку, выезжающую снизу */
+    #panel {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; margin: 0;
+      max-height: 62vh; overflow-y: auto; padding-bottom: 16px;
+      border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.25);
+      transform: translateY(105%); transition: transform .3s ease;
+    }
+    #panel.sheet-open { transform: translateY(0); }
+    .sheet-close {
+      display: flex; align-items: center; justify-content: center; position: absolute;
+      top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 50%;
+      background: var(--line); color: var(--ink); font-size: 16px; cursor: pointer; z-index: 2;
+    }
+    /* кнопки масштаба — плавающий столбик в правом нижнем углу */
+    #btnZoomIn, #btnZoomOut, #btnFit {
+      position: fixed; right: 20px; width: 48px; height: 48px; padding: 0; font-size: 20px;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--card); border: 1px solid var(--line); color: var(--accent2);
+      box-shadow: 0 4px 14px rgba(0,0,0,.25); z-index: 45;
+    }
+    #btnZoomOut { bottom: 20px; }
+    #btnZoomIn { bottom: 76px; }
+    #btnFit { bottom: 132px; width: auto; min-width: 84px; font-size: 13px; }
+    /* диалоги почти во всю ширину, поля в столбик */
+    dialog { width: 95vw; max-height: 88vh; overflow-y: auto; }
+    .row > * { flex-basis: 100%; min-width: 100%; }
+    #panel .btns .btn { flex: 1 1 calc(50% - 4px); }
+  }
 
   /* ---- dialogs ---- */
   dialog {
@@ -249,6 +299,7 @@
   </form>
 </dialog>
 
+<div id="panelScrim"></div>
 <div id="toast"></div>
 
 <script>
@@ -354,6 +405,8 @@ $('btnImportGed').onclick = async () => {
   let text;
   try { text = await f.text(); } catch { status.textContent = ''; return toast('⚠ Не удалось прочитать файл'); }
   const name = f.name.replace(/\.(ged|gedcom)$/i, '') || 'Импортированное древо';
+  const btn = $('btnImportGed');
+  btn.disabled = true; btn.textContent = '⏳ Загрузка…'; // индикатор занятости
   status.textContent = 'Импорт…';
   try {
     const r = await api.post('/api/import-gedcom', { name, gedcom: text });
@@ -365,6 +418,8 @@ $('btnImportGed').onclick = async () => {
   } catch (e) {
     status.textContent = '';
     toast('⚠ ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '📥 Импортировать';
   }
 };
 
@@ -372,6 +427,7 @@ function showHome() {
   currentTree = null; selectedId = null;
   $('treeView').classList.add('hidden');
   $('homeView').classList.remove('hidden');
+  syncSheet();
   loadTrees();
 }
 $('btnHome').onclick = showHome;
@@ -720,6 +776,17 @@ $('btnZoomIn').onclick = () => zoomAt(null, null, 1.2);
 $('btnZoomOut').onclick = () => zoomAt(null, null, 1 / 1.2);
 $('btnFit').onclick = () => { view = { x: 40, y: 20, scale: 1 }; applyView(); };
 
+// ── мобильная шторка карточки человека: открыта, пока выбран человек ──
+const isMobileView = () => window.matchMedia('(max-width: 768px)').matches;
+function syncSheet() {
+  const open = isMobileView() && !!currentTree && !!selectedId && !$('treeView').classList.contains('hidden');
+  $('panel').classList.toggle('sheet-open', open);
+  $('panelScrim').classList.toggle('show', open);
+}
+function closeSheet() { selectedId = null; renderTree(); renderPanel(); }
+$('panelScrim').addEventListener('click', () => { if ($('panelScrim').classList.contains('show')) closeSheet(); });
+window.addEventListener('resize', syncSheet);
+
 // ================= SIDE PANEL =================
 function renderPanel() {
   const panel = $('panel');
@@ -730,12 +797,14 @@ function renderPanel() {
       ${currentTree.description ? `<div class="desc">${esc(currentTree.description)}</div>` : ''}
       <div class="kv">${peopleWord(currentTree.members.length)} в этом древе.</div>
       <div class="hint">Выберите человека на схеме, чтобы увидеть его карточку, или нажмите «➕ Добавить человека».</div>`;
+    syncSheet();
     return;
   }
   const byId = new Map(currentTree.members.map(x => [x.id, x]));
   const father = m.father_id ? byId.get(m.father_id) : null;
   const mother = m.mother_id ? byId.get(m.mother_id) : null;
   panel.innerHTML = `
+    <button class="sheet-close" id="pClose" aria-label="Закрыть карточку">✕</button>
     <h2>${esc(m.name)} ${isDeceased(m) ? '🕯' : ''}</h2>
     ${m.photo ? `<div class="photo-row"><img src="/uploads/${esc(m.photo)}" alt="Фото"></div>` : ''}
     ${m.birth_date ? `<div class="kv"><b>Рождение:</b> ${esc(fmtDate(m.birth_date))}</div>` : ''}
@@ -751,16 +820,24 @@ function renderPanel() {
     </div>
     <input type="file" id="pPhotoInput" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">`;
 
+  const pc = $('pClose'); if (pc) pc.onclick = closeSheet;
   $('pEdit').onclick = () => openMemberDialog(m);
   $('pPhoto').onclick = () => $('pPhotoInput').click();
   $('pPhotoInput').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
+    const b = $('pPhoto');
+    if (b) { b.disabled = true; b.textContent = '⏳ Загрузка…'; } // индикатор занятости
     try {
       await api.req('POST', `/api/members/${m.id}/photo`, f, true);
       toast('Фото загружено');
       await reloadTree();
     } catch (err) { toast('⚠ ' + err.message); }
+    finally {
+      e.target.value = '';
+      const nb = $('pPhoto'); // панель перерисована — берём уже новую кнопку
+      if (nb) { nb.disabled = false; nb.textContent = '📷 Фото'; }
+    }
   };
   $('pChild').onclick = () => openMemberDialog(null, { father_id: m.id });
   if (admin) $('pDelete').onclick = async () => {
@@ -772,6 +849,7 @@ function renderPanel() {
       await reloadTree();
     } catch (e) { toast('⚠ ' + e.message); }
   };
+  syncSheet();
 }
 
 async function reloadTree() {
