@@ -25,10 +25,11 @@
   header .sub { font-size: 13px; opacity: .85; margin-top: 2px; }
   header .spacer { flex: 1; }
   .btn {
-    background: var(--accent); color: #fff; border: none; padding: 9px 18px; border-radius: 8px;
-    cursor: pointer; font-size: 14px;
+    background: var(--accent); color: #fff; border: none; padding: 10px 20px; border-radius: 8px;
+    cursor: pointer; font-size: 14px; transition: background .15s ease, transform .1s ease;
   }
   .btn:hover { background: var(--accent2); }
+  .btn:active { transform: scale(.98); } /* тактильный отклик нажатия */
   .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
   .btn.light { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.5); }
   .btn.light:hover { background: rgba(255,255,255,.26); }
@@ -67,7 +68,7 @@
     position: relative; height: 62vh; min-height: 420px; overflow: hidden;
     border: 1px solid var(--line); border-radius: 12px;
     background:
-      radial-gradient(circle, rgba(0,0,0,.15) 1px, transparent 1.5px) 0 0 / 24px 24px, /* точечная сетка editor-стиля */
+      radial-gradient(circle, rgba(0,0,0,.15) 1px, transparent 1px) 0 0 / 24px 24px, /* точечная сетка editor-стиля */
       radial-gradient(circle at 30% 20%, #eef3ec 0%, #f7f5ef 70%);
     cursor: grab; touch-action: none; /* жесты на дереве — не прокрутка страницы */
   }
@@ -75,9 +76,10 @@
   #treeWorld { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
   #treeSvg { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
   .node {
-    position: absolute; width: 150px; background: var(--card); border: 2px solid var(--line);
-    border-radius: 12px; padding: 8px; text-align: center; cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0,0,0,.10); transition: transform .2s ease, box-shadow .2s ease, border-color .12s;
+    position: absolute; width: 160px; height: 100px; background: var(--card); border: 2px solid var(--line);
+    border-radius: 12px; padding: 10px; cursor: pointer; text-align: left;
+    display: flex; align-items: center; gap: 10px; /* компактная карточка в стиле famytale */
+    box-shadow: 0 4px 12px rgba(0,0,0,.08); transition: transform .2s ease, box-shadow .2s ease, border-color .12s;
   }
   .node:hover {
     border-color: var(--accent); transform: translateY(-3px);
@@ -85,18 +87,19 @@
   }
   .node.selected { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201,162,39,.25); }
   .node .avatar {
-    width: 64px; height: 64px; border-radius: 50%; object-fit: cover; margin: 0 auto 6px;
+    width: 56px; height: 56px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
     display: block; border: 2px solid var(--line); background: #eee;
   }
   .node .avatar.placeholder {
-    display: flex; align-items: center; justify-content: center; font-size: 26px;
-    color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 600;
+    display: flex; align-items: center; justify-content: center; font-size: 24px;
+    color: var(--accent2); background: #dcebe0; border-color: #c3dcc9; font-weight: 600; /* мягкий фон + инициалы */
   }
+  .node .tx { min-width: 0; overflow: hidden; }
   .node .nm {
     font-size: 13px; font-weight: 600; line-height: 1.25; word-break: break-word;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   } /* длинные ФИО обрезаются двумя строками, карточки не «разъезжаются» */
-  .node .dt { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .node .dt { font-size: 12px; color: var(--muted); margin-top: 2px; }
   .node.deceased .nm { color: var(--muted); text-decoration: line-through rgba(176,74,58,.35); }
 
   /* ---- side panel ---- */
@@ -454,7 +457,7 @@ async function openTree(id) {
 // Шаг 3: X: семьи детей центрируются под серединой родителей, супруги рядом.
 // Шаг 4: коллизии решаются ТОЛЬКО по оси X внутри каждого ряда (сдвиг вправо).
 function computeLayout(members) {
-  const NW = 150, NH = 140, GX = 48, CGAP = 16, GY = 96;
+  const NW = 160, NH = 100, GX = 50, CGAP = 16, GY = 80; // константы карточек по спецификации famytale (160×100)
 
   // ── Шаг 1. Граф связей ───────────────────────────────────────────────
   const byId = new Map(members.map(m => [m.id, m]));
@@ -647,14 +650,14 @@ function renderTree() {
     const x2 = c.x + NW / 2, y2 = c.y;
     if (f && mo && spouse.get(m.father_id) === m.mother_id) {
       const x1 = (f.x + mo.x) / 2 + NW / 2, y1 = f.y + NH;
-      const my = y1 + (y2 - y1) / 2;
-      lines += `<path d="M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none"/>`;
+      const midY = y1 + (y2 - y1) / 2; // ортогональная линия с резкими углами 90°
+      lines += `<path d="M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="10"/>`;
     } else {
       for (const p of [f, mo]) {
         if (!p) continue;
         const x1 = p.x + NW / 2, y1 = p.y + NH;
-        const my = (y1 + y2) / 2;
-        lines += `<path d="M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none"/>`;
+        const midY = (y1 + y2) / 2; // ортогональная линия с резкими углами 90°
+        lines += `<path d="M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="10"/>`;
       }
     }
   }
@@ -672,8 +675,10 @@ function renderTree() {
     d.innerHTML = `${m.photo
         ? `<img class="avatar" src="/uploads/${esc(m.photo)}" alt="">`
         : `<div class="avatar placeholder">${esc((m.name || '?')[0].toUpperCase())}</div>`}
-      <div class="nm ${isDeceased(m) ? 'deceased' : ''}">${esc(m.name)}</div>
-      <div class="dt">${esc(dates) || '<i>нет дат</i>'}</div>`;
+      <div class="tx">
+        <div class="nm ${isDeceased(m) ? 'deceased' : ''}">${esc(m.name)}</div>
+        <div class="dt">${esc(dates) || '<i>нет дат</i>'}</div>
+      </div>`;
     d.onclick = () => { selectedId = m.id; renderTree(); renderPanel(); };
     nodesEl.appendChild(d);
   }
