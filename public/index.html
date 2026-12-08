@@ -391,76 +391,58 @@ async function openTree(id) {
   renderTree(); renderPanel();
 }
 
+// ═══ Раскладка древа в стиле FamyTale — строго 4 шага ═══════════════════════
+// Шаг 1: граф связей (byId, spouseOf, childrenOf).
+// Шаг 2: строгие поколения-строки: супруги ВСЕГДА на одном уровне (max),
+//        родитель минимум на один уровень выше ребёнка; y = gen * (NH + GY).
+// Шаг 3: X: семьи детей центрируются под серединой родителей, супруги рядом.
+// Шаг 4: коллизии решаются ТОЛЬКО по оси X внутри каждого ряда (сдвиг вправо).
 function computeLayout(members) {
+  const NW = 150, NH = 140, GX = 48, CGAP = 16, GY = 96;
+
+  // ── Шаг 1. Граф связей ───────────────────────────────────────────────
   const byId = new Map(members.map(m => [m.id, m]));
-  const genCache = new Map();
-  function gen(id, depth) {
-    if (genCache.has(id)) return genCache.get(id);
-    if (depth > 50) return 0; // защита от циклов
-    const m = byId.get(id);
-    if (!m) return 0;
-    const gf = m.father_id ? gen(m.father_id, depth + 1) : -1;
-    const gm = m.mother_id ? gen(m.mother_id, depth + 1) : -1;
-    const g = Math.max(0, gf, gm) + 1;
-    genCache.set(id, g);
-    return g;
-  }
-  // Сырые поколения по ссылкам на родителей
-  const genOf = new Map();
-  for (const m of members) {
-    genOf.set(m.id, m.father_id || m.mother_id ? gen(m.id, 0) : 0);
-  }
-
-  const NW = 150, NH = 150, GX = 56, CGAP = 16, GY = 120;
-
-  // Супруги: пары «отец+мать», у которых есть хотя бы один общий ребёнок
-  const spouse = new Map();
-  const seenPairs = new Set();
+  const childrenOf = new Map();   // "f|m" -> [id ребёнка] (дети одной пары)
+  const spouseOf = new Map();     // id -> id супруга (первая найденная пара)
   for (const m of members) {
     if (!m.father_id || !m.mother_id) continue;
-    const key = m.father_id + '|' + m.mother_id;
-    if (seenPairs.has(key)) continue;
-    seenPairs.add(key);
-    if (!spouse.has(m.father_id)) spouse.set(m.father_id, m.mother_id);
-    if (!spouse.has(m.mother_id)) spouse.set(m.mother_id, m.father_id);
+    const k = m.father_id + '|' + m.mother_id;
+    if (!childrenOf.has(k)) childrenOf.set(k, []);
+    childrenOf.get(k).push(m.id);
+    if (!spouseOf.has(m.father_id)) spouseOf.set(m.father_id, m.mother_id);
+    if (!spouseOf.has(m.mother_id)) spouseOf.set(m.mother_id, m.father_id);
   }
 
-  // Балансировка поколений: супруги должны стоять в одном ряду (как на famytale),
-  // даже если у одного из них известна более глубокая родословная. Поколения только
-  // растут (берётся max), поэтому процесс гарантированно сходится.
-  const spousePairs = [...new Set([...seenPairs].map(k => k.split('|').map(Number)))];
-  // Братья и сёстры: все дети одной пары «отец+мать» обязаны стоять в одном
-  // ряду, даже если у кого-то из них супруг(а) с более глубокой родословной.
-  const siblingSets = new Map();
-  for (const m of members) {
-    if (!m.father_id || !m.mother_id) continue;
-    const k = m.father_id + "|" + m.mother_id;
-    if (!siblingSets.has(k)) siblingSets.set(k, []);
-    siblingSets.get(k).push(m.id);
-  }
-  for (let iter = 0; iter < 60; iter++) {
+  // ── Шаг 2. Строгое назначение поколений (Y-координата) ─────────────
+  const genOf = new Map(members.map(m => [m.id, 0]));
+  const pairs = [...childrenOf.keys()].map(k => k.split('|').map(Number));
+  for (let iter = 0; iter < 2 * members.length + 10; iter++) {
     let changed = false;
-    for (const [a, b] of spousePairs) {
-      const g = Math.max(genOf.get(a) || 0, genOf.get(b) || 0);
+    // правило супругов: gen(a) === gen(b) = max(gen(a), gen(b)) — даже если
+    // у одного из них предков не известно, он ВСЁ РАВНО опускается на уровень другого
+    for (const [a, b] of pairs) {
+      const g = Math.max(genOf.get(a), genOf.get(b));
       if (genOf.get(a) < g) { genOf.set(a, g); changed = true; }
       if (genOf.get(b) < g) { genOf.set(b, g); changed = true; }
     }
-    for (const [, kids] of siblingSets) {
+    // правило сиблингов: все дети одной пары родителей — на одном уровне
+    for (const [, kids] of childrenOf) {
       let g = 0;
-      for (const id of kids) g = Math.max(g, genOf.get(id) || 0);
-      for (const id of kids) {
-        if ((genOf.get(id) || 0) < g) { genOf.set(id, g); changed = true; }
+      for (const id of kids) g = Math.max(g, genOf.get(id));
+      for (const id of kids) if (genOf.get(id) < g) { genOf.set(id, g); changed = true; }
+    }
+    // правило родителей: gen(parent) >= gen(child) + 1
+    for (const m of members) {
+      for (const pid of [m.father_id, m.mother_id]) {
+        if (!pid || !genOf.has(pid)) continue;
+        const need = genOf.get(pid) + 1;
+        if (genOf.get(m.id) < need) { genOf.set(m.id, need); changed = true; }
       }
     }
-    for (const m of members) {
-      let g = genOf.get(m.id);
-      if (m.father_id && genOf.has(m.father_id)) g = Math.max(g, genOf.get(m.father_id) + 1);
-      if (m.mother_id && genOf.has(m.mother_id)) g = Math.max(g, genOf.get(m.mother_id) + 1);
-      if (g !== genOf.get(m.id)) { genOf.set(m.id, g); changed = true; }
-    }
-    if (!changed) break;
+    if (!changed) break; // значения только растут -> гарантированная сходимость
   }
 
+  // Ряды: y каждой строки = index * (NH + GY), сверху вниз по поколению
   const gens = new Map();
   for (const m of members) {
     const g = genOf.get(m.id);
@@ -469,8 +451,8 @@ function computeLayout(members) {
   }
   const sortedGens = [...gens.keys()].sort((a, b) => a - b);
 
-  // Блоки: супруги стоят рядом, остальные — отдельно. Вряд ли кто-то «сирота
-  // без родителей» попадёт в пару — пара строится только по факту общего ребёнка.
+  // ── Шаг 3а. Блоки: супруги стоят рядом (пара), остальные — отдельно ──
+  const birthKey = u => u.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
   const unitsByGen = new Map();
   const unitOf = new Map();
   for (const g of sortedGens) {
@@ -478,9 +460,11 @@ function computeLayout(members) {
     const units = [];
     for (const m of gens.get(g)) {
       if (used.has(m.id)) continue;
-      const partner = spouse.get(m.id) && byId.get(spouse.get(m.id));
-      if (partner && !used.has(partner.id) && genOf.get(partner.id) === g) {
-        const pair = [m, partner].sort((a, b) =>
+      const spId = spouseOf.get(m.id);
+      const sp = spId ? byId.get(spId) : null;
+      if (sp && !used.has(sp.id) && genOf.get(sp.id) === g) {
+        // пара сортируется по дате рождения: старший слева
+        const pair = [m, sp].sort((a, b) =>
           (a.birth_date || '9999').localeCompare(b.birth_date || '9999') || a.id - b.id);
         used.add(pair[0].id); used.add(pair[1].id);
         units.push({ ids: [pair[0].id, pair[1].id], couple: true });
@@ -489,17 +473,12 @@ function computeLayout(members) {
         units.push({ ids: [m.id], couple: false });
       }
     }
-    // порядок внутри ряда — по самой ранней дате рождения в блоке
-    units.sort((u, v) => {
-      const bu = u.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
-      const bv = v.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
-      return bu.localeCompare(bv) || u.ids[0] - v.ids[0];
-    });
+    units.sort((a, b) => birthKey(a).localeCompare(birthKey(b)) || a.ids[0] - b.ids[0]);
     unitsByGen.set(g, units);
     for (const u of units) for (const id of u.ids) unitOf.set(id, u);
   }
 
-  // Фаза 1: расставить блоки слева направо внутри своего ряда
+  // Начальная расстановка слева направо внутри каждого ряда
   sortedGens.forEach((g, gi) => {
     const y = gi * (NH + GY);
     let x = 0;
@@ -510,32 +489,23 @@ function computeLayout(members) {
     }
   });
 
-  // Фаза 2: расставить блоки ряда под родителями. Все братья и сёстры одной
-  // семьи (включая женатых/замужних — их блоки тоже входят в группу) ставятся
-  // вместе и центрируются под серединой родителей, чтобы дети не «уезжали»
-  // каскадом вправо и не рассыпались по ряду.
-  const childCount = new Map();
-  for (const m of members) {
-    const f = m.father_id || 0, mo = m.mother_id || 0;
-    if (!f && !mo) continue;
-    const k = f + '|' + mo;
-    childCount.set(k, (childCount.get(k) || 0) + 1);
-  }
-  // «Домашняя» пара родителей для блока: у одиночки — его родители; у пары —
-  // тот супруг, чьи родители известны и чья семья больше (так большая родня
-  // остаётся вместе, а супруг пристраивается рядом с ней).
+  // ── Шаг 3б+4. Центрирование семей и разрешение коллизий (только X) ──
+  // «Домашние» родители блока: у одиночки — его пара родителей; у супружеской
+  // пары — та, чья семья больше (большая родня остаётся вместе, супруг рядом).
+  const pairSize = k => (childrenOf.get(k) || []).length;
   const parentKeyOf = u => {
     let best = null;
     for (const id of u.ids) {
       const m = byId.get(id);
-      const f = m.father_id || 0, mo = m.mother_id || 0;
-      if (!f && !mo) continue;
-      const n = childCount.get(f + '|' + mo) || 0;
-      if (!best || n > best.n) best = { key: f + '|' + mo, n };
+      if (!m.father_id || !m.mother_id) continue;
+      const key = m.father_id + '|' + m.mother_id;
+      const n = pairSize(key);
+      if (!best || n > best.n) best = { key, n };
     }
     return best ? best.key : null;
   };
-  const anchorForKey = key => {
+  // Середина между центрами уже расставленных блоков родителей пары
+  const anchorOf = key => {
     let sum = 0, n = 0;
     for (const pid of key.split('|').map(Number)) {
       if (!pid) continue;
@@ -544,37 +514,27 @@ function computeLayout(members) {
     }
     return n ? sum / n : null;
   };
+
   sortedGens.forEach((g, gi) => {
-    if (gi === 0) return;
+    if (gi === 0) return; // корневой ряд уже расставлен слева направо
     const units = unitsByGen.get(g);
-    // Группируем по «домашним» родителям: и одиночки, и целые супружеские пары
+    // Группы: все блоки детей одной пары родителей — один элемент расстановки
     const groups = [];
     const byKey = new Map();
     for (const u of units) {
       const key = parentKeyOf(u);
-      if (key) {
-        if (byKey.has(key)) byKey.get(key).push(u);
-        else { const arr = [u]; byKey.set(key, arr); groups.push({ key, units: arr }); }
-      } else {
-        groups.push({ key: null, units: [u] });
-      }
+      if (!key) { groups.push({ key: null, units: [u] }); continue; }
+      if (!byKey.has(key)) { const grp = { key, units: [] }; byKey.set(key, grp); groups.push(grp); }
+      byKey.get(key).units.push(u);
     }
-    // Элемент расстановки: группа (ширина, якорный центр, блоки)
-    const items = [];
-    for (const grp of groups) {
-      if (grp.units.length > 1) {
-        grp.units.sort((a, b) => {
-          const ba = a.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
-          const bb = b.ids.map(id => byId.get(id).birth_date || '9999').sort()[0];
-          return ba.localeCompare(bb) || a.ids[0] - b.ids[0];
-        });
-      }
+    const items = groups.map(grp => {
+      if (grp.key) grp.units.sort((a, b) => birthKey(a).localeCompare(birthKey(b)) || a.ids[0] - b.ids[0]);
       const w = grp.units.reduce((s, u) => s + u.w, 0) + GX * (grp.units.length - 1);
-      items.push({ w, anchor: grp.key ? anchorForKey(grp.key) : null, units: grp.units });
-    }
-    for (const it of items) {
-      it.center = it.anchor != null ? it.anchor : it.units[0].x + it.units[0].w / 2;
-    }
+      return { w, anchor: grp.key ? anchorOf(grp.key) : null, units: grp.units };
+    });
+    for (const it of items) it.center = it.anchor != null ? it.anchor : it.units[0].x + it.units[0].w / 2;
+    // Шаг 4: элементы ряда слева направо по желаемому центру; при перекрытии
+    // по X — сдвиг вправо на перекрытие + фиксированный отступ GX. Y НЕ МЕНЯЕТСЯ.
     items.sort((a, b) => a.center - b.center || a.units[0].ids[0] - b.units[0].ids[0]);
     let right = -Infinity;
     for (const it of items) {
@@ -585,7 +545,7 @@ function computeLayout(members) {
     }
   });
 
-  // Финальные координаты людей + линии брака
+  // ── Итог: позиции людей и линии брака ───────────────────────────────
   const pos = new Map();
   const couples = [];
   for (const g of sortedGens) {
@@ -594,7 +554,16 @@ function computeLayout(members) {
       if (u.couple) couples.push({ ax: u.x, bx: u.x + NW + CGAP, y: u.y });
     }
   }
-  return { pos, couples, spouse, NW, NH };
+  // Нормализация: у больших семей желаемый центр группы детей может уйти влево
+  // от нуля — сдвигаем всё древо вправо целиком (взаимное расположение не меняется)
+  let minX = Infinity;
+  for (const p of pos.values()) if (p.x < minX) minX = p.x;
+  if (minX < 40) {
+    const dx = 40 - minX;
+    for (const p of pos.values()) p.x += dx;
+    for (const c of couples) { c.ax += dx; c.bx += dx; }
+  }
+  return { pos, couples, spouse: spouseOf, NW, NH };
 }
 
 function renderTree() {
