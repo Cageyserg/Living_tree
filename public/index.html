@@ -669,32 +669,49 @@ function renderTree() {
     lines += `<line x1="${c.ax + NW}" y1="${y}" x2="${c.bx}" y2="${y}" stroke="#c9a227" stroke-width="3" stroke-linecap="round"/>`;
   }
 
-  // рёбра к детям: если оба родителя в пары — линия идёт от середины пары,
-  // иначе — от каждого родителя отдельно.
-  // Маршрут ортогональный с резкими углами 90°. Для соседних поколений
-  // горизонтальный участок проходит ровно посередине между ними (y_parent + NH + GY/2).
-  // Для рёбер через несколько поколений (супруги «втянуты» вниз правилом ровных рядов)
-  // горизонтальный участок прижат к домику ребёнка — так линии не режут чужие ряды.
-  const midYOf = (y1, y2) => {
-    const adjacent = y2 - y1 <= NH + GY + 1; // одно поколение вниз
-    return adjacent ? y1 + (y2 - y1) / 2 : y2 - 40;
-  };
+  // Рёбра к детям сгруппированы по точке выхода из родителей (стиль famytale):
+  // у детей одной пары — ОДИН общий спуск от середины пары, горизонтальная
+  // «шина» над рядом детей и отдельные короткие подводы к каждому ребёнку.
+  // Маршрут строго ортогональный, углы 90° (miter/butt). Для соседних поколений
+  // шина проходит ровно посередине между поколениями (y_parent + NH + GY/2);
+  // для рёбер через несколько поколений (супруги «втянуты» вниз правилом ровных
+  // рядов) — шина прижата к ряду детей, чтобы линии не резали чужие ярусы.
+  const edgeGroups = new Map();
   for (const m of members) {
     const c = pos.get(m.id);
+    if (!c) continue;
     const f = m.father_id && pos.get(m.father_id);
     const mo = m.mother_id && pos.get(m.mother_id);
-    const x2 = c.x + NW / 2, y2 = c.y;
+    let origins;
     if (f && mo && spouse.get(m.father_id) === m.mother_id) {
-      const x1 = (f.x + mo.x) / 2 + NW / 2, y1 = f.y + NH;
-      const midY = midYOf(y1, y2); // ортогональная линия с резкими углами 90°
-      lines += `<path d="M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="10"/>`;
+      origins = [[(f.x + mo.x) / 2 + NW / 2, f.y + NH]];
     } else {
-      for (const p of [f, mo]) {
-        if (!p) continue;
-        const x1 = p.x + NW / 2, y1 = p.y + NH;
-        const midY = midYOf(y1, y2); // ортогональная линия с резкими углами 90°
-        lines += `<path d="M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="10"/>`;
-      }
+      origins = [];
+      if (f) origins.push([f.x + NW / 2, f.y + NH]);
+      if (mo) origins.push([mo.x + NW / 2, mo.y + NH]);
+    }
+    for (const [x1, y1] of origins) {
+      const k = x1 + '|' + y1;
+      if (!edgeGroups.has(k)) edgeGroups.set(k, { x1, y1, kids: [] });
+      edgeGroups.get(k).kids.push({ x2: c.x + NW / 2, y2: c.y });
+    }
+  }
+  const EATTR = ' stroke="#b9ae97" stroke-width="2.5" fill="none" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="10"';
+  for (const g of edgeGroups.values()) {
+    const ys = g.kids.map(k => k.y2);
+    const maxKidY = Math.max(...ys);
+    const allAdjacent = ys.every(v => v - g.y1 <= NH + GY + 1); // одно поколение вниз
+    const railY = allAdjacent ? g.y1 + (maxKidY - g.y1) / 2 : maxKidY - 40;
+    // общий вертикальный спуск от родителя к шине
+    if (railY - g.y1 > 0.5) lines += `<path d="M ${g.x1} ${g.y1} L ${g.x1} ${railY}"${EATTR}/>`;
+    // горизонтальная шина над рядом детей
+    const xs = g.kids.map(k => k.x2).sort((a, b) => a - b);
+    if (xs[xs.length - 1] - xs[0] > 0.5) {
+      lines += `<path d="M ${xs[0]} ${railY} L ${xs[xs.length - 1]} ${railY}"${EATTR}/>`;
+    }
+    // подводы к каждому ребёнку
+    for (const k of g.kids) {
+      if (k.y2 - railY > 0.5) lines += `<path d="M ${k.x2} ${railY} L ${k.x2} ${k.y2}"${EATTR}/>`;
     }
   }
   svg.setAttribute('width', W); svg.setAttribute('height', H);
