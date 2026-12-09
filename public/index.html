@@ -242,6 +242,7 @@
       <div>
         <div id="treeViewport">
           <div id="treeWorld">
+            <!-- svg (линии) РИСУЕТСЯ до #treeNodes: карточки людей перекрывают стыки линий -->
             <svg id="treeSvg"></svg>
             <div id="treeNodes"></div>
           </div>
@@ -549,24 +550,33 @@ function computeLayout(members) {
   });
 
   // ── Шаг 3б+4. Центрирование семей и разрешение коллизий (только X) ──
-  // «Домашние» родители блока: у одиночки — его пара родителей; у супружеской
-  // пары — та, чья семья больше (большая родня остаётся вместе, супруг рядом).
+  // «Домашние» родители блока: у пары — та семья, где больше детей; если оба
+  // родителя не известны, якорем служит единственный известный родитель —
+  // иначе карточка ребёнка уходит в случайное место и линия тянется через всё древо.
   const pairSize = k => (childrenOf.get(k) || []).length;
   const parentKeyOf = u => {
     let best = null;
     for (const id of u.ids) {
       const m = byId.get(id);
-      if (!m.father_id || !m.mother_id) continue;
-      const key = m.father_id + '|' + m.mother_id;
-      const n = pairSize(key);
-      if (!best || n > best.n) best = { key, n };
+      if (m.father_id && m.mother_id) {
+        const n = pairSize(m.father_id + '|' + m.mother_id);
+        if (!best || n > best.n) best = { key: 'C' + m.father_id + '|' + m.mother_id, n };
+      } else if (m.father_id && !best) {
+        best = { key: 'F' + m.father_id, n: 0 };
+      } else if (m.mother_id && !best) {
+        best = { key: 'M' + m.mother_id, n: 0 };
+      }
     }
     return best ? best.key : null;
   };
-  // Середина между центрами уже расставленных блоков родителей пары
+  // Середина между центрами уже расставленных блоков родителей
   const anchorOf = key => {
+    if (key[0] === 'F' || key[0] === 'M') {
+      const pu = unitOf.get(Number(key.slice(1)));
+      return pu ? pu.x + pu.w / 2 : null;
+    }
     let sum = 0, n = 0;
-    for (const pid of key.split('|').map(Number)) {
+    for (const pid of key.slice(1).split('|').map(Number)) {
       if (!pid) continue;
       const pu = unitOf.get(pid);
       if (pu) { sum += pu.x + pu.w / 2; n++; }
@@ -598,9 +608,27 @@ function computeLayout(members) {
     let right = -Infinity;
     for (const it of items) {
       const x = Math.max(it.center - it.w / 2, right + GX);
+      it.x = x;
       let cx = x;
       for (const u of it.units) { u.x = cx; cx += u.w + GX; }
       right = x + it.w;
+    }
+    // Шаг 4б: возвратный проход — тянем блоки влево к их якорю (desired center),
+    // не нарушая порядка и минимального зазора GX. Без этого ранние плотные семьи
+    // «выталкивают» поздние на сотни пикселей вправо, и линии детей тянутся
+    // через всё древо, создавая пересечения. Соседи двигаются только влево,
+    // поэтому непересечение по X сохраняется автоматически (зазор лишь растёт).
+    for (let i = items.length - 1; i >= 1; i--) {
+      const cur = items[i];
+      const prevRight = items[i - 1].x + items[i - 1].w + GX; // оригинальная позиция — она сдвинется только влево
+      const nextLeft = items[i + 1] ? items[i + 1].x - cur.w - GX : Infinity;
+      const want = Math.min(Math.max(0, cur.center - cur.w / 2), nextLeft);
+      if (want < cur.x) {
+        const dx = cur.x - Math.max(prevRight, want);
+        // сдвигаем весь блок влево целиком
+        for (const u of cur.units) u.x -= dx;
+        cur.x -= dx;
+      }
     }
   });
 
@@ -622,13 +650,13 @@ function computeLayout(members) {
     for (const p of pos.values()) p.x += dx;
     for (const c of couples) { c.ax += dx; c.bx += dx; }
   }
-  return { pos, couples, spouse: spouseOf, NW, NH };
+  return { pos, couples, spouse: spouseOf, NW, NH, GY };
 }
 
 function renderTree() {
   const world = $('treeWorld'), svg = $('treeSvg'), nodesEl = $('treeNodes');
   const members = currentTree.members;
-  const { pos, couples, spouse, NW, NH } = computeLayout(members);
+  const { pos, couples, spouse, NW, NH, GY } = computeLayout(members);
 
   // рёбра
   let lines = '';
@@ -642,7 +670,15 @@ function renderTree() {
   }
 
   // рёбра к детям: если оба родителя в пары — линия идёт от середины пары,
-  // иначе — от каждого родителя отдельно
+  // иначе — от каждого родителя отдельно.
+  // Маршрут ортогональный с резкими углами 90°. Для соседних поколений
+  // горизонтальный участок проходит ровно посередине между ними (y_parent + NH + GY/2).
+  // Для рёбер через несколько поколений (супруги «втянуты» вниз правилом ровных рядов)
+  // горизонтальный участок прижат к домику ребёнка — так линии не режут чужие ряды.
+  const midYOf = (y1, y2) => {
+    const adjacent = y2 - y1 <= NH + GY + 1; // одно поколение вниз
+    return adjacent ? y1 + (y2 - y1) / 2 : y2 - 40;
+  };
   for (const m of members) {
     const c = pos.get(m.id);
     const f = m.father_id && pos.get(m.father_id);
@@ -650,13 +686,13 @@ function renderTree() {
     const x2 = c.x + NW / 2, y2 = c.y;
     if (f && mo && spouse.get(m.father_id) === m.mother_id) {
       const x1 = (f.x + mo.x) / 2 + NW / 2, y1 = f.y + NH;
-      const midY = y1 + (y2 - y1) / 2; // ортогональная линия с резкими углами 90°
+      const midY = midYOf(y1, y2); // ортогональная линия с резкими углами 90°
       lines += `<path d="M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="10"/>`;
     } else {
       for (const p of [f, mo]) {
         if (!p) continue;
         const x1 = p.x + NW / 2, y1 = p.y + NH;
-        const midY = (y1 + y2) / 2; // ортогональная линия с резкими углами 90°
+        const midY = midYOf(y1, y2); // ортогональная линия с резкими углами 90°
         lines += `<path d="M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}" stroke="#b9ae97" stroke-width="2.5" fill="none" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="10"/>`;
       }
     }
